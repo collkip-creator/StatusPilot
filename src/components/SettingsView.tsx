@@ -15,6 +15,7 @@ import {
 import { UserProfile, WhatsAppAppPreference } from '../types/statuspilot';
 import { formatBytes } from '../utils/media';
 import { requestNotificationPermission } from '../utils/notifications';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsViewProps {
   userProfile: UserProfile;
@@ -153,6 +154,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           >
             Re-open First-Time Setup Wizard
           </button>
+        </div>
+      </section>
+
+      {/* Install Mobile App / Offline PWA */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
+        <h2 className="font-display text-base font-semibold text-slate-900">
+          Mobile Installation &amp; Android Testing
+        </h2>
+        <p className="text-xs text-slate-600">
+          Install StatusPilot as an offline-capable Progressive Web App directly on Android or iOS, or trigger the included GitHub Actions workflow to compile a debug Android APK.
+        </p>
+        <div className="pt-1">
+          <PWAInstallButton variant="settings" />
         </div>
       </section>
 

@@ -9,6 +9,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { NavSection } from '../types/statuspilot';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AppShellProps {
   activeSection: NavSection;
@@ -100,7 +101,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10">
+        <div className="p-4 border-t border-white/10 space-y-2">
+          <PWAInstallButton variant="sidebar" />
           <button
             onClick={onQuickUpload}
             className="w-full py-2.5 px-4 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
