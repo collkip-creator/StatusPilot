@@ -1,0 +1,10 @@
+{
+  "name": "StatusPilot",
+  "description": "Intelligent WhatsApp Status content management, priority rotation, and publishing automation platform for businesses.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
