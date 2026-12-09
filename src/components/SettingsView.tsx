@@ -15,6 +15,10 @@ import {
 import { UserProfile, WhatsAppAppPreference } from '../types/statuspilot';
 import { formatBytes } from '../utils/media';
 import { requestNotificationPermission } from '../utils/notifications';
+import {
+  detectWhatsAppCapabilities,
+  WhatsAppEnvironmentStatus,
+} from '../utils/whatsappShare';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsViewProps {
@@ -50,9 +54,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       ? Notification.permission
       : 'unsupported',
   );
+  const [waStatus, setWaStatus] = useState<WhatsAppEnvironmentStatus | null>(null);
 
   useEffect(() => {
     calculateStorageUsageBytes().then(setStorageInfo).catch(() => {});
+    detectWhatsAppCapabilities().then(setWaStatus).catch(() => {});
   }, [sampleCount]);
 
   const handleExportBackup = async () => {
@@ -142,8 +148,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             ))}
           </div>
           <p className="text-[11px] text-slate-500 mt-2">
-            StatusPilot uses legitimate OS share sheets and guided fallback flows. It never stores WhatsApp passwords or accesses unofficial APIs.
+            StatusPilot uses legitimate OS share sheets, native Android ACTION_SEND intents, and guided fallback flows. It never stores WhatsApp passwords or accesses unofficial APIs.
           </p>
+
+          {waStatus && (
+            <div className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+              <div className="font-semibold text-slate-900">
+                Live Environment Detection
+              </div>
+              {waStatus.runtime === 'android_apk' ? (
+                <div className="font-mono text-[11px] space-y-0.5">
+                  <div>Runtime: Android APK (Native Share Active)</div>
+                  <div>
+                    WhatsApp Business:{' '}
+                    {waStatus.businessInstalled ? 'Installed' : 'Not detected'}
+                  </div>
+                  <div>
+                    WhatsApp Messenger:{' '}
+                    {waStatus.messengerInstalled ? 'Installed' : 'Not detected'}
+                  </div>
+                </div>
+              ) : (
+                <div className="font-mono text-[11px] space-y-0.5">
+                  <div>
+                    Runtime:{' '}
+                    {waStatus.runtime === 'mobile_web' ? 'Mobile Browser' : 'Desktop Browser'}
+                  </div>
+                  <div>
+                    Web File Share:{' '}
+                    {waStatus.webShareFilesSupported
+                      ? 'Supported (Direct OS Share Sheet)'
+                      : 'Guided Fallback (Auto-Download + Caption Copy + WhatsApp Link)'}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="pt-2">

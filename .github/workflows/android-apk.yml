@@ -46,7 +46,39 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Configure Android permissions for camera and media
+      - name: Install native WhatsAppSharePlugin and FileProvider paths
+        run: |
+          mkdir -p android/app/src/main/java/com/statuspilot/app
+          cp native/android/WhatsAppSharePlugin.java android/app/src/main/java/com/statuspilot/app/WhatsAppSharePlugin.java
+
+          cat << 'EOF' > android/app/src/main/java/com/statuspilot/app/MainActivity.java
+          package com.statuspilot.app;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(WhatsAppSharePlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          EOF
+
+          node -e "
+            const fs = require('fs');
+            const fpPath = 'android/app/src/main/res/xml/file_paths.xml';
+            if (fs.existsSync(fpPath)) {
+              let fp = fs.readFileSync(fpPath, 'utf8');
+              if (!fp.includes('statuspilot_share')) {
+                fp = fp.replace('</paths>', '    <cache-path name=\"statuspilot_share\" path=\"statuspilot_share/\" />\n</paths>');
+                fs.writeFileSync(fpPath, fp);
+              }
+            }
+          "
+
+      - name: Configure Android permissions and WhatsApp package queries
         run: |
           node -e "
             const fs = require('fs');
@@ -60,8 +92,17 @@ jobs:
             ].filter(p => !xml.includes(p));
             if (perms.length > 0) {
               xml = xml.replace('<application', perms.join('\n    ') + '\n    <application');
-              fs.writeFileSync(manifestPath, xml);
             }
+            if (!xml.includes('com.whatsapp.w4b')) {
+              const queriesBlock = [
+                '<queries>',
+                '        <package android:name=\"com.whatsapp\" />',
+                '        <package android:name=\"com.whatsapp.w4b\" />',
+                '    </queries>'
+              ].join('\n    ');
+              xml = xml.replace('</manifest>', '    ' + queriesBlock + '\n</manifest>');
+            }
+            fs.writeFileSync(manifestPath, xml);
           "
 
       - name: Build Debug APK

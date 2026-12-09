@@ -13,13 +13,17 @@ import {
   Square,
   X,
 } from 'lucide-react';
+import { getMediaBlob } from '../db/database';
 import {
   Folder,
   MediaItem,
   PublishingQueueItem,
   PublishingSchedule,
   QueueStatus,
+  WhatsAppAppPreference,
 } from '../types/statuspilot';
+import { buildStatusCaption } from '../utils/media';
+import { shareMultipleToWhatsAppWorkflow } from '../utils/whatsappShare';
 
 interface PublishingQueueViewProps {
   schedule: PublishingSchedule;
@@ -30,6 +34,7 @@ interface PublishingQueueViewProps {
   effectiveNow: number;
   currentDateKey: string;
   queueWarnings: string[];
+  whatsappPreference: WhatsAppAppPreference;
   onRegenerateQueue: () => Promise<void>;
   onUpdateSchedule: (updater: (prev: PublishingSchedule) => PublishingSchedule) => Promise<void>;
   onOpenShareModal: (item: PublishingQueueItem) => void;
@@ -59,6 +64,7 @@ export const PublishingQueueView: React.FC<PublishingQueueViewProps> = ({
   effectiveNow,
   currentDateKey,
   queueWarnings,
+  whatsappPreference,
   onRegenerateQueue,
   onUpdateSchedule,
   onOpenShareModal,
@@ -67,6 +73,8 @@ export const PublishingQueueView: React.FC<PublishingQueueViewProps> = ({
   onSimulateNextDay,
 }) => {
   const [replacingQueueId, setReplacingQueueId] = useState<string | null>(null);
+  const [selectedQueueIds, setSelectedQueueIds] = useState<string[]>([]);
+  const [batchMessage, setBatchMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const mediaById = new Map(mediaItems.map((m) => [m.id, m]));
@@ -119,6 +127,48 @@ export const PublishingQueueView: React.FC<PublishingQueueViewProps> = ({
   };
 
   const confirmedCount = todayQueue.filter((q) => q.status === 'confirmed_published').length;
+
+  const toggleSelectQueueItem = (id: string) => {
+    setSelectedQueueIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
+
+  const handleBatchShareToWhatsApp = async () => {
+    if (selectedQueueIds.length === 0) return;
+    setBusy(true);
+    setBatchMessage(null);
+    try {
+      const selectedItems = todayQueue.filter((q) => selectedQueueIds.includes(q.id));
+      const entries: Array<{ item: MediaItem; blob: Blob }> = [];
+      const captions: string[] = [];
+
+      for (const q of selectedItems) {
+        const media = mediaById.get(q.mediaItemId);
+        if (!media) continue;
+        const rec = await getMediaBlob(media.id);
+        if (rec?.blob) {
+          entries.push({ item: media, blob: rec.blob });
+          captions.push(buildStatusCaption(media));
+        }
+      }
+
+      const res = await shareMultipleToWhatsAppWorkflow({
+        entries,
+        caption: captions.join('\n\n'),
+        preference: whatsappPreference,
+      });
+      setBatchMessage(res.message);
+      if (res.launched) {
+        for (const q of selectedItems) {
+          await onUpdateItemStatus(q.id, 'opened_in_whatsapp');
+        }
+        setSelectedQueueIds([]);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -217,6 +267,36 @@ export const PublishingQueueView: React.FC<PublishingQueueViewProps> = ({
             ))}
           </div>
         )}
+
+        {selectedQueueIds.length > 0 && (
+          <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-medium text-teal-950">
+              {selectedQueueIds.length} queued status(es) selected for multi-media sharing
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleBatchShareToWhatsApp}
+                disabled={busy}
+                className="px-3.5 py-1.5 rounded-lg bg-[#0B192C] text-white text-xs font-medium flex items-center gap-1.5"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share Selected to WhatsApp</span>
+              </button>
+              <button
+                onClick={() => setSelectedQueueIds([])}
+                className="px-3 py-1.5 rounded-lg border border-teal-300 text-xs text-teal-900"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+
+        {batchMessage && (
+          <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700">
+            {batchMessage}
+          </div>
+        )}
       </section>
 
       {/* Queue List */}
@@ -258,7 +338,16 @@ export const PublishingQueueView: React.FC<PublishingQueueViewProps> = ({
                     qItem.status === 'ready' ? 'bg-teal-50/30' : ''
                   }`}
                 >
-                  <div className="flex items-start sm:items-center gap-4 min-w-0">
+                  <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                    {!isTerminal && (
+                      <input
+                        type="checkbox"
+                        checked={selectedQueueIds.includes(qItem.id)}
+                        onChange={() => toggleSelectQueueItem(qItem.id)}
+                        className="h-4 w-4 accent-teal-600 shrink-0"
+                        aria-label={`Select ${media.name} for batch sharing`}
+                      />
+                    )}
                     <div className="font-mono text-xs font-semibold text-slate-400 w-6 text-center tabular-nums shrink-0">
                       #{qItem.sequenceNumber}
                     </div>

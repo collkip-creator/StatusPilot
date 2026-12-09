@@ -194,6 +194,7 @@ export default function App() {
             effectiveNow={store.effectiveNow}
             currentDateKey={store.currentDateKey}
             queueWarnings={store.queueMeta.warnings}
+            whatsappPreference={snapshot.userProfile.whatsappPreference}
             onRegenerateQueue={async () => {
               const res = await store.regenerateTodayQueue();
               if (res) {

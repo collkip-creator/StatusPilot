@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Share2,
   SkipForward,
+  Smartphone,
   X,
 } from 'lucide-react';
 import { getMediaBlob } from '../db/database';
@@ -19,8 +20,10 @@ import {
 } from '../types/statuspilot';
 import { buildStatusCaption } from '../utils/media';
 import {
+  detectWhatsAppCapabilities,
   downloadBlobForManualShare,
   shareToWhatsAppWorkflow,
+  WhatsAppEnvironmentStatus,
 } from '../utils/whatsappShare';
 
 interface WhatsAppShareModalProps {
@@ -46,6 +49,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   const [blob, setBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [launchNotice, setLaunchNotice] = useState<string | null>(null);
+  const [envStatus, setEnvStatus] = useState<WhatsAppEnvironmentStatus | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -59,6 +63,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
 
     setCaption(buildStatusCaption(mediaItem));
     setLaunchNotice(null);
+    detectWhatsAppCapabilities().then(setEnvStatus).catch(() => {});
 
     let revokedUrl: string | null = null;
     getMediaBlob(mediaItem.id).then((rec) => {
@@ -115,11 +120,20 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
     }
   };
 
+  const handleOpenAppDeepLink = async () => {
+    if (blob) {
+      downloadBlobForManualShare(blob, mediaItem.fileName);
+    }
+    await handleCopyCaption();
+    await onUpdateStatus(queueItem.id, 'opened_in_whatsapp');
+    window.location.href = `whatsapp://send?text=${encodeURIComponent(caption)}`;
+  };
+
   const handleDownloadFile = () => {
     if (!blob) return;
     downloadBlobForManualShare(blob, mediaItem.fileName);
     setLaunchNotice(
-      `Downloaded "${mediaItem.fileName}". Upload it to ${appLabel} Status, then click "Confirm Published" below.`,
+      `Saved "${mediaItem.fileName}". Upload it to ${appLabel} Status, then click "Confirm Published" below.`,
     );
   };
 
@@ -165,6 +179,26 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
         </div>
 
         <div className="p-6 overflow-y-auto space-y-5">
+          {/* Live Environment Detection Banner */}
+          {envStatus && (
+            <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-teal-700 shrink-0" />
+                {envStatus.runtime === 'android_apk' ? (
+                  <span>
+                    Native Android Share Ready
+                    {envStatus.businessInstalled ? ' · WA Business detected' : ''}
+                    {envStatus.messengerInstalled ? ' · WA Messenger detected' : ''}
+                  </span>
+                ) : envStatus.webShareFilesSupported ? (
+                  <span>Live Mobile Share Sheet Ready (Media + Caption)</span>
+                ) : (
+                  <span>Desktop Guided Mode (Auto-Download + Caption Copy + WhatsApp Link)</span>
+                )}
+              </span>
+            </div>
+          )}
+
           {/* Media Preview */}
           <div className="flex items-start gap-4">
             <div className="w-24 h-24 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0">
@@ -229,7 +263,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             <div className="text-xs font-semibold text-slate-800">
               Step 1 — Open Media in {appLabel}
             </div>
-            <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="flex flex-col sm:flex-row gap-2">
               <button
                 type="button"
                 disabled={busy}
@@ -244,24 +278,36 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadFile}
-                  className="py-2.5 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium flex items-center justify-center gap-2 min-h-[44px]"
+                  className="py-2.5 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5 min-h-[44px]"
                 >
                   <Download className="w-4 h-4" />
                   <span>Save File</span>
                 </button>
               )}
-
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(caption)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => onUpdateStatus(queueItem.id, 'opened_in_whatsapp')}
-                className="py-2.5 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium flex items-center justify-center gap-1.5 min-h-[44px]"
-              >
-                <ExternalLink className="w-4 h-4" />
-                <span>Web</span>
-              </a>
             </div>
+
+            {envStatus?.runtime !== 'android_apk' && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleOpenAppDeepLink}
+                  className="flex-1 py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open WhatsApp App</span>
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(caption)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => onUpdateStatus(queueItem.id, 'opened_in_whatsapp')}
+                  className="flex-1 py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center justify-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open WhatsApp Web</span>
+                </a>
+              </div>
+            )}
           </div>
 
           {launchNotice && (
