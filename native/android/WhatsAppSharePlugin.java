@@ -53,8 +53,21 @@ public class WhatsAppSharePlugin extends Plugin {
     File shareDir = new File(getContext().getCacheDir(), "statuspilot_share");
     if (!shareDir.exists()) {
       shareDir.mkdirs();
+    } else {
+      long cutoff = System.currentTimeMillis() - 86400000L;
+      File[] existing = shareDir.listFiles();
+      if (existing != null) {
+        for (File f : existing) {
+          if (f.isFile() && f.lastModified() < cutoff) {
+            f.delete();
+          }
+        }
+      }
     }
-    String safeName = (fileName == null || fileName.isEmpty()) ? "status_media.jpg" : fileName;
+    String safeName =
+        (fileName == null || fileName.isEmpty())
+            ? "status_media.jpg"
+            : fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
     File outFile = new File(shareDir, System.currentTimeMillis() + "_" + safeName);
     try (FileOutputStream fos = new FileOutputStream(outFile)) {
       fos.write(bytes);

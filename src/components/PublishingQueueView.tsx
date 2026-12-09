@@ -17,6 +17,7 @@ import { getMediaBlob } from '../db/database';
 import {
   Folder,
   MediaItem,
+  NotificationPreferences,
   PublishingQueueItem,
   PublishingSchedule,
   QueueStatus,
@@ -24,6 +25,7 @@ import {
 } from '../types/statuspilot';
 import { buildStatusCaption } from '../utils/media';
 import { shareMultipleToWhatsAppWorkflow } from '../utils/whatsappShare';
+import { AutopilotBar } from './AutopilotBar';
 
 interface PublishingQueueViewProps {
   schedule: PublishingSchedule;
@@ -35,6 +37,7 @@ interface PublishingQueueViewProps {
   currentDateKey: string;
   queueWarnings: string[];
   whatsappPreference: WhatsAppAppPreference;
+  notificationPrefs: NotificationPreferences;
   onRegenerateQueue: () => Promise<void>;
   onUpdateSchedule: (updater: (prev: PublishingSchedule) => PublishingSchedule) => Promise<void>;
   onOpenShareModal: (item: PublishingQueueItem) => void;
@@ -65,6 +68,7 @@ export const PublishingQueueView: React.FC<PublishingQueueViewProps> = ({
   currentDateKey,
   queueWarnings,
   whatsappPreference,
+  notificationPrefs,
   onRegenerateQueue,
   onUpdateSchedule,
   onOpenShareModal,
@@ -172,6 +176,16 @@ export const PublishingQueueView: React.FC<PublishingQueueViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <AutopilotBar
+        todayQueue={todayQueue}
+        mediaItems={mediaItems}
+        thumbnails={thumbnails}
+        whatsappPreference={whatsappPreference}
+        notificationPrefs={notificationPrefs}
+        simulatedOffsetDays={schedule.simulatedDateOffsetDays}
+        onUpdateItemStatus={onUpdateItemStatus}
+      />
+
       {/* Daily Publishing Controls */}
       <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">

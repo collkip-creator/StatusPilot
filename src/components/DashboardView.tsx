@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Upload,
+  Zap,
 } from 'lucide-react';
 import {
   Folder,
@@ -165,6 +166,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <span>Start Today&apos;s Schedule</span>
                   </button>
                 )}
+
+                <button
+                  onClick={() => onNavigate('queue')}
+                  className="px-4 py-2.5 rounded-lg bg-[#0B192C] hover:bg-slate-800 text-white text-sm font-medium flex items-center gap-2 min-h-[42px] whitespace-nowrap"
+                >
+                  <Zap className="w-4 h-4 text-teal-300" />
+                  <span>Autopilot &amp; Batch Push</span>
+                </button>
               </div>
             </div>
 
