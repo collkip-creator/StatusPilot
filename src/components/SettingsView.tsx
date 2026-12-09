@@ -14,7 +14,11 @@ import {
 } from '../db/database';
 import { UserProfile, WhatsAppAppPreference } from '../types/statuspilot';
 import { formatBytes } from '../utils/media';
-import { requestNotificationPermission } from '../utils/notifications';
+import {
+  DirectLaunchNotificationStatus,
+  getDirectLaunchNotificationStatus,
+  requestNotificationPermission,
+} from '../utils/notifications';
 import {
   detectWhatsAppCapabilities,
   WhatsAppEnvironmentStatus,
@@ -55,10 +59,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       : 'unsupported',
   );
   const [waStatus, setWaStatus] = useState<WhatsAppEnvironmentStatus | null>(null);
+  const [notifStatus, setNotifStatus] = useState<DirectLaunchNotificationStatus | null>(null);
 
   useEffect(() => {
     calculateStorageUsageBytes().then(setStorageInfo).catch(() => {});
     detectWhatsAppCapabilities().then(setWaStatus).catch(() => {});
+    getDirectLaunchNotificationStatus().then(setNotifStatus).catch(() => {});
   }, [sampleCount]);
 
   const handleExportBackup = async () => {
@@ -225,12 +231,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onClick={async () => {
               const p = await requestNotificationPermission();
               setNotifPerm(p);
+              getDirectLaunchNotificationStatus().then(setNotifStatus).catch(() => {});
             }}
             className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
-            Browser Permission: {notifPerm}
+            {notifStatus?.isNativeAndroid
+              ? `Android Alerts: ${notifStatus.permissionGranted ? 'Granted' : 'Tap to Grant'}`
+              : `Browser Permission: ${notifPerm}`}
           </button>
         </div>
+
+        <p className="text-[11px] text-slate-500">
+          Direct-launch Android notifications stage each scheduled media item locally and present a lock-screen / shade <strong className="text-slate-700">Post Next Status</strong> button that opens WhatsApp directly with your caption copied — even while StatusPilot is backgrounded.
+        </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           {[

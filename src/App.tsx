@@ -36,6 +36,23 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const handleDirectLaunchEvent = (event: Event) => {
+      const custom = event as CustomEvent<{ queueItemId?: string }>;
+      const qId = custom.detail?.queueItemId;
+      if (!qId || !store.snapshot) return;
+      const match = store.snapshot.queue.find((q) => q.id === qId);
+      if (match) {
+        setActiveSection('queue');
+        setShareTargetQueueItem(match);
+      }
+    };
+    window.addEventListener('statuspilot:direct-launch', handleDirectLaunchEvent);
+    return () => {
+      window.removeEventListener('statuspilot:direct-launch', handleDirectLaunchEvent);
+    };
+  }, [store.snapshot]);
+
   const todayQueue = useMemo(() => {
     if (!store.snapshot) return [];
     return store.snapshot.queue

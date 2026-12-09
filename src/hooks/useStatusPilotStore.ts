@@ -41,7 +41,11 @@ import {
   UserProfile,
 } from '../types/statuspilot';
 import { computeFileHash, generateThumbnail } from '../utils/media';
-import { triggerStatusPilotNotification } from '../utils/notifications';
+import {
+  consumePendingAndroidLaunches,
+  syncDirectLaunchNotifications,
+  triggerStatusPilotNotification,
+} from '../utils/notifications';
 import { loadSampleCatalog } from '../utils/sampleCatalog';
 
 export interface DuplicateCandidate {
@@ -101,6 +105,26 @@ export function useStatusPilotStore() {
   useEffect(() => {
     refreshFromDB();
   }, [refreshFromDB]);
+
+  // Keep native Android direct-launch notification alarms synced with today's queue
+  useEffect(() => {
+    if (!snapshot) return;
+    const todayItems = snapshot.queue.filter(
+      (q) => q.scheduledDateKey === getDateKey(getEffectiveNow(snapshot.schedule.simulatedDateOffsetDays)),
+    );
+    syncDirectLaunchNotifications({
+      queue: todayItems,
+      mediaItems: snapshot.mediaItems,
+      preference: snapshot.userProfile.whatsappPreference,
+      prefs: snapshot.userProfile.notificationPrefs,
+    }).catch(() => {});
+  }, [
+    snapshot?.queue,
+    snapshot?.mediaItems,
+    snapshot?.userProfile.whatsappPreference,
+    snapshot?.userProfile.notificationPrefs,
+    snapshot?.schedule.simulatedDateOffsetDays,
+  ]);
 
   const effectiveNow = useMemo(() => {
     return getEffectiveNow(snapshot?.schedule.simulatedDateOffsetDays ?? 0);
@@ -609,6 +633,48 @@ export function useStatusPilotStore() {
     },
     [snapshot],
   );
+
+  // Reconcile queue items launched directly from an Android lock-screen notification
+  useEffect(() => {
+    if (!snapshot) return;
+    let active = true;
+
+    const reconcileLaunches = async () => {
+      if (!active) return;
+      const launchedIds = await consumePendingAndroidLaunches();
+      if (!active || launchedIds.length === 0) return;
+
+      for (const qId of launchedIds) {
+        const exists = snapshot.queue.find(
+          (q) =>
+            q.id === qId &&
+            (q.status === 'ready' || q.status === 'scheduled' || q.status === 'waiting'),
+        );
+        if (exists) {
+          await markQueueItemStatus(qId, 'opened_in_whatsapp', {
+            notes: 'Launched directly from Android quick-launch notification',
+          });
+        }
+      }
+      notifyToast(
+        `Returned from WhatsApp (${launchedIds.length} notification launch). Tap Confirm Published to record.`,
+      );
+    };
+
+    reconcileLaunches();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        reconcileLaunches();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', reconcileLaunches);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', reconcileLaunches);
+    };
+  }, [snapshot?.queue, markQueueItemStatus, notifyToast]);
 
   const replaceQueueItem = useCallback(
     async (queueItemId: string, newMediaItemId: string) => {

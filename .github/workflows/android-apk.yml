@@ -46,10 +46,13 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Install native WhatsAppSharePlugin and FileProvider paths
+      - name: Install native plugins, direct-launch receiver, and FileProvider paths
         run: |
           mkdir -p android/app/src/main/java/com/statuspilot/app
           cp native/android/WhatsAppSharePlugin.java android/app/src/main/java/com/statuspilot/app/WhatsAppSharePlugin.java
+          cp native/android/DirectLaunchNotificationsPlugin.java android/app/src/main/java/com/statuspilot/app/DirectLaunchNotificationsPlugin.java
+          cp native/android/ScheduledLaunchReceiver.java android/app/src/main/java/com/statuspilot/app/ScheduledLaunchReceiver.java
+          cp native/android/DirectShareActivity.java android/app/src/main/java/com/statuspilot/app/DirectShareActivity.java
 
           cat << 'EOF' > android/app/src/main/java/com/statuspilot/app/MainActivity.java
           package com.statuspilot.app;
@@ -61,6 +64,7 @@ jobs:
             @Override
             public void onCreate(Bundle savedInstanceState) {
               registerPlugin(WhatsAppSharePlugin.class);
+              registerPlugin(DirectLaunchNotificationsPlugin.class);
               super.onCreate(savedInstanceState);
             }
           }
@@ -71,14 +75,21 @@ jobs:
             const fpPath = 'android/app/src/main/res/xml/file_paths.xml';
             if (fs.existsSync(fpPath)) {
               let fp = fs.readFileSync(fpPath, 'utf8');
+              const additions = [];
               if (!fp.includes('statuspilot_share')) {
-                fp = fp.replace('</paths>', '    <cache-path name=\"statuspilot_share\" path=\"statuspilot_share/\" />\n</paths>');
+                additions.push('    <cache-path name=\"statuspilot_share\" path=\"statuspilot_share/\" />');
+              }
+              if (!fp.includes('statuspilot_scheduled')) {
+                additions.push('    <files-path name=\"statuspilot_scheduled\" path=\"statuspilot_scheduled/\" />');
+              }
+              if (additions.length > 0) {
+                fp = fp.replace('</paths>', additions.join('\n') + '\n</paths>');
                 fs.writeFileSync(fpPath, fp);
               }
             }
           "
 
-      - name: Configure Android permissions and WhatsApp package queries
+      - name: Configure Android permissions, direct-launch components, and WhatsApp queries
         run: |
           node -e "
             const fs = require('fs');
@@ -86,12 +97,23 @@ jobs:
             let xml = fs.readFileSync(manifestPath, 'utf8');
             const perms = [
               '<uses-permission android:name=\"android.permission.CAMERA\" />',
+              '<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />',
               '<uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\" />',
               '<uses-permission android:name=\"android.permission.READ_MEDIA_VIDEO\" />',
               '<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" android:maxSdkVersion=\"32\" />'
             ].filter(p => !xml.includes(p));
             if (perms.length > 0) {
               xml = xml.replace('<application', perms.join('\n    ') + '\n    <application');
+            }
+            const components = [];
+            if (!xml.includes('DirectShareActivity')) {
+              components.push('<activity android:name=\".DirectShareActivity\" android:exported=\"false\" android:excludeFromRecents=\"true\" android:theme=\"@android:style/Theme.Translucent.NoTitleBar\" />');
+            }
+            if (!xml.includes('ScheduledLaunchReceiver')) {
+              components.push('<receiver android:name=\".ScheduledLaunchReceiver\" android:exported=\"false\" />');
+            }
+            if (components.length > 0) {
+              xml = xml.replace('</application>', '        ' + components.join('\n        ') + '\n    </application>');
             }
             if (!xml.includes('com.whatsapp.w4b')) {
               const queriesBlock = [

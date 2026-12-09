@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BellRing,
   CheckCircle2,
   FastForward,
   Layers,
@@ -20,7 +21,12 @@ import {
   WhatsAppAppPreference,
 } from '../types/statuspilot';
 import { buildStatusCaption } from '../utils/media';
-import { triggerStatusPilotNotification } from '../utils/notifications';
+import {
+  DirectLaunchNotificationStatus,
+  getDirectLaunchNotificationStatus,
+  sendDirectLaunchNotificationNow,
+  triggerStatusPilotNotification,
+} from '../utils/notifications';
 import {
   shareMultipleToWhatsAppWorkflow,
   shareToWhatsAppWorkflow,
@@ -65,8 +71,13 @@ export const AutopilotBar: React.FC<AutopilotBarProps> = ({
     null,
   );
   const [returnedFromWhatsApp, setReturnedFromWhatsApp] = useState(false);
+  const [notifEnv, setNotifEnv] = useState<DirectLaunchNotificationStatus | null>(null);
 
   const triggeredDueIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    getDirectLaunchNotificationStatus().then(setNotifEnv).catch(() => {});
+  }, []);
   const mediaById = useMemo(
     () => new Map(mediaItems.map((m) => [m.id, m])),
     [mediaItems],
@@ -153,6 +164,7 @@ export const AutopilotBar: React.FC<AutopilotBarProps> = ({
         `Scheduled post ready: ${media?.name ?? 'Product'}`,
         notificationPrefs,
         'nextItemReady',
+        nextDueItem.id,
       );
       if (autoLaunchWhenDue) {
         setDueCountdownSec(5);
@@ -263,6 +275,25 @@ export const AutopilotBar: React.FC<AutopilotBarProps> = ({
     setStatusNotice(`Confirmed ${targets.length} batch status publication(s).`);
   };
 
+  const handleSendQuickLaunchAlert = async () => {
+    const target = nextDueItem ?? openedQueue[0] ?? null;
+    if (!target) {
+      setStatusNotice('No pending item in today’s queue to stage for quick-launch alert.');
+      return;
+    }
+    const media = mediaById.get(target.mediaItemId);
+    if (!media) return;
+    const rec = await getMediaBlob(media.id);
+    const res = await sendDirectLaunchNotificationNow({
+      queueItem: target,
+      mediaItem: media,
+      blob: rec?.blob ?? null,
+      preference: whatsappPreference,
+    });
+    setStatusNotice(res.message);
+    getDirectLaunchNotificationStatus().then(setNotifEnv).catch(() => {});
+  };
+
   const activeConfirmItem = awaitingReturnItem ?? openedQueue[0] ?? null;
   const activeConfirmMedia = activeConfirmItem
     ? mediaById.get(activeConfirmItem.mediaItemId) ?? null
@@ -309,6 +340,17 @@ export const AutopilotBar: React.FC<AutopilotBarProps> = ({
 
           <button
             type="button"
+            onClick={handleSendQuickLaunchAlert}
+            disabled={pendingQueue.length === 0 && openedQueue.length === 0}
+            className="px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-xs font-medium flex items-center gap-2 min-h-[42px] disabled:opacity-40 whitespace-nowrap"
+            title="Post a lock-screen / shade quick-launch alert for the next product"
+          >
+            <BellRing className="w-4 h-4 text-amber-300" />
+            <span>Quick-Launch Alert</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setAutopilotRunning((r) => !r)}
             className={`px-4 py-2.5 rounded-lg text-xs font-medium flex items-center gap-2 min-h-[42px] whitespace-nowrap border ${
               autopilotRunning
@@ -330,6 +372,18 @@ export const AutopilotBar: React.FC<AutopilotBarProps> = ({
           </button>
         </div>
       </div>
+
+      {notifEnv && pendingQueue.length > 0 && (
+        <div className="text-[11px] text-slate-300 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+          <span>
+            {notifEnv.isNativeAndroid
+              ? notifEnv.permissionGranted
+                ? `Android direct-launch alarms synced for ${Math.min(12, pendingQueue.length)} upcoming status slot(s) — tap "Post Next Status" from your lock screen or shade.`
+                : 'Grant Android notification permission in Settings or tap Quick-Launch Alert to receive lock-screen direct-launch buttons.'
+              : 'Tap Quick-Launch Alert to test click-to-launch notifications in your browser, or install the Android APK for lock-screen direct-launch actions.'}
+          </span>
+        </div>
+      )}
 
       {/* Live Schedule Countdown Row */}
       {autopilotRunning && nextDueItem && (
