@@ -805,8 +805,16 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                   </div>
 
                   {aiError && (
-                    <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
-                      {aiError}
+                    <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5 flex items-center justify-between gap-3">
+                      <span>{aiError}</span>
+                      <button
+                        type="button"
+                        disabled={aiLoading}
+                        onClick={handleRequestAI}
+                        className="px-2.5 py-1 rounded bg-red-700 text-white font-medium hover:bg-red-800 shrink-0 disabled:opacity-50"
+                      >
+                        Retry
+                      </button>
                     </div>
                   )}
 

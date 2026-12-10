@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GenerateContentResponse, GoogleGenAI, Schema, ThinkingLevel, Type } from '@google/genai';
 
 dotenv.config();
 
@@ -28,6 +28,161 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+interface ParsedGeminiError {
+  httpStatus: number;
+  message: string;
+  isTransient: boolean;
+}
+
+function parseGeminiError(error: unknown): ParsedGeminiError {
+  const rawMessage = error instanceof Error ? error.message : String(error ?? 'AI request failed.');
+  let code =
+    typeof (error as { status?: unknown })?.status === 'number'
+      ? (error as { status: number }).status
+      : undefined;
+  let statusText = '';
+  let cleanMessage = rawMessage;
+
+  // Unwrap nested JSON payloads returned by @google/genai ApiError
+  const jsonStart = rawMessage.indexOf('{');
+  if (jsonStart !== -1) {
+    try {
+      const parsed = JSON.parse(rawMessage.slice(jsonStart)) as {
+        error?: { code?: number; message?: string; status?: string };
+      };
+      if (parsed?.error) {
+        if (typeof parsed.error.code === 'number') code = parsed.error.code;
+        if (parsed.error.status) statusText = parsed.error.status;
+        if (parsed.error.message) cleanMessage = parsed.error.message;
+      }
+    } catch {
+      // Ignore non-JSON messages
+    }
+  }
+
+  const isTransient =
+    code === 503 ||
+    code === 429 ||
+    code === 500 ||
+    code === 502 ||
+    code === 504 ||
+    statusText === 'UNAVAILABLE' ||
+    statusText === 'RESOURCE_EXHAUSTED' ||
+    statusText === 'INTERNAL' ||
+    /high demand|overloaded|temporarily unavailable|try again later|ECONNRESET|ETIMEDOUT|fetch failed/i.test(
+      rawMessage,
+    );
+
+  if (rawMessage.includes('GEMINI_API_KEY')) {
+    return {
+      httpStatus: 503,
+      message: 'Gemini API key is not configured. Add GEMINI_API_KEY in Settings > Secrets.',
+      isTransient: false,
+    };
+  }
+
+  if (code === 403 || statusText === 'PERMISSION_DENIED' || statusText === 'API_KEY_INVALID') {
+    return {
+      httpStatus: 403,
+      message: 'Gemini API key was rejected or lacks permission. Please verify your key in Settings > Secrets.',
+      isTransient: false,
+    };
+  }
+
+  if (code === 429 || statusText === 'RESOURCE_EXHAUSTED') {
+    return {
+      httpStatus: 429,
+      message: 'AI usage limit temporarily reached. Please wait a few seconds and tap Retry.',
+      isTransient: true,
+    };
+  }
+
+  if (code === 503 || statusText === 'UNAVAILABLE' || /high demand|overloaded/i.test(cleanMessage)) {
+    return {
+      httpStatus: 503,
+      message: 'AI service is experiencing a brief traffic spike. Please tap Retry in a few seconds.',
+      isTransient: true,
+    };
+  }
+
+  return {
+    httpStatus: code && code >= 400 && code < 600 ? code : 500,
+    message: cleanMessage,
+    isTransient,
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+let hydrogenCooldownUntil = 0;
+
+async function generateContentResilient(params: {
+  ai: GoogleGenAI;
+  contents: Parameters<GoogleGenAI['models']['generateContent']>[0]['contents'];
+  responseSchema: Schema;
+}): Promise<GenerateContentResponse> {
+  const { ai, contents, responseSchema } = params;
+
+  const now = Date.now();
+  const hydrogenReady = now >= hydrogenCooldownUntil;
+
+  // Primary: gemini-4-hydrogen with LOW thinking for fast, low-load JSON responses;
+  // Automatic failover: gemini-3.5-flash-lite if hydrogen hits transient 503 demand spikes.
+  const attemptPlan: Array<{ model: string; useLowThinking: boolean; backoffMs: number }> =
+    hydrogenReady
+      ? [
+          { model: 'gemini-4-hydrogen', useLowThinking: true, backoffMs: 0 },
+          { model: 'gemini-3.5-flash-lite', useLowThinking: false, backoffMs: 350 },
+          { model: 'gemini-3.5-flash-lite', useLowThinking: false, backoffMs: 900 },
+        ]
+      : [
+          { model: 'gemini-3.5-flash-lite', useLowThinking: false, backoffMs: 0 },
+          { model: 'gemini-3.5-flash-lite', useLowThinking: false, backoffMs: 700 },
+          { model: 'gemini-4-hydrogen', useLowThinking: true, backoffMs: 900 },
+        ];
+
+  let lastError: unknown;
+
+  for (const step of attemptPlan) {
+    if (step.backoffMs > 0) {
+      const jitter = Math.floor(Math.random() * 200);
+      await sleep(step.backoffMs + jitter);
+    }
+    try {
+      const config: {
+        responseMimeType: string;
+        responseSchema: Schema;
+        thinkingConfig?: { thinkingLevel: ThinkingLevel };
+      } = {
+        responseMimeType: 'application/json',
+        responseSchema,
+      };
+      if (step.useLowThinking) {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      }
+
+      return await ai.models.generateContent({
+        model: step.model,
+        contents,
+        config,
+      });
+    } catch (err) {
+      lastError = err;
+      const parsed = parseGeminiError(err);
+      if (!parsed.isTransient) {
+        throw err;
+      }
+      if (step.model === 'gemini-4-hydrogen') {
+        hydrogenCooldownUntil = Date.now() + 3 * 60 * 1000;
+      }
+    }
+  }
+
+  throw lastError;
 }
 
 app.get('/api/health', (_req, res) => {
@@ -66,8 +221,8 @@ Analyze this product image (original filename: ${fileName || 'product.jpg'}).
 4. Write a short, high-converting WhatsApp Status caption (under 180 characters, clear call-to-action, no excessive hashtags).
 5. Return 2-4 lowercase search tags.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateContentResilient({
+      ai,
       contents: {
         parts: [
           {
@@ -79,22 +234,19 @@ Analyze this product image (original filename: ${fileName || 'product.jpg'}).
           { text: promptText },
         ],
       },
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            suggestedFolder: { type: Type.STRING },
-            productName: { type: Type.STRING },
-            description: { type: Type.STRING },
-            suggestedCaption: { type: Type.STRING },
-            tags: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          suggestedFolder: { type: Type.STRING },
+          productName: { type: Type.STRING },
+          description: { type: Type.STRING },
+          suggestedCaption: { type: Type.STRING },
+          tags: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
           },
-          required: ['suggestedFolder', 'productName', 'description', 'suggestedCaption', 'tags'],
         },
+        required: ['suggestedFolder', 'productName', 'description', 'suggestedCaption', 'tags'],
       },
     });
 
@@ -102,9 +254,11 @@ Analyze this product image (original filename: ${fileName || 'product.jpg'}).
     const parsed = JSON.parse(jsonText);
     return res.json(parsed);
   } catch (error) {
-    const errMsg = error instanceof Error ? error.message : 'Failed to analyze media with Gemini.';
-    const status = errMsg.includes('GEMINI_API_KEY') ? 503 : 500;
-    return res.status(status).json({ error: errMsg });
+    const parsed = parseGeminiError(error);
+    return res.status(parsed.httpStatus).json({
+      error: parsed.message,
+      retryable: parsed.isTransient,
+    });
   }
 });
 
@@ -142,33 +296,32 @@ ${summaryLines.join('\n')}
 
 Return a campaign name, a short WhatsApp Status promotional caption template, a brief 1-2 sentence rationale explaining which under-advertised items should be pushed, and up to 5 recommended product IDs from the list.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+    const response = await generateContentResilient({
+      ai,
       contents: promptText,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            campaignName: { type: Type.STRING },
-            promotionalCaption: { type: Type.STRING },
-            rationale: { type: Type.STRING },
-            recommendedProductIds: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          campaignName: { type: Type.STRING },
+          promotionalCaption: { type: Type.STRING },
+          rationale: { type: Type.STRING },
+          recommendedProductIds: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
           },
-          required: ['campaignName', 'promotionalCaption', 'rationale', 'recommendedProductIds'],
         },
+        required: ['campaignName', 'promotionalCaption', 'rationale', 'recommendedProductIds'],
       },
     });
 
     const jsonText = (response.text ?? '{}').trim();
     return res.json(JSON.parse(jsonText));
   } catch (error) {
-    const errMsg = error instanceof Error ? error.message : 'Failed to generate campaign suggestion.';
-    const status = errMsg.includes('GEMINI_API_KEY') ? 503 : 500;
-    return res.status(status).json({ error: errMsg });
+    const parsed = parseGeminiError(error);
+    return res.status(parsed.httpStatus).json({
+      error: parsed.message,
+      retryable: parsed.isTransient,
+    });
   }
 });
 

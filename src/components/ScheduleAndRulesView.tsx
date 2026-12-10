@@ -695,8 +695,16 @@ export const ScheduleAndRulesView: React.FC<ScheduleAndRulesViewProps> = ({
           </div>
 
           {aiCampError && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-              {aiCampError}
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center justify-between gap-3">
+              <span>{aiCampError}</span>
+              <button
+                type="button"
+                disabled={aiCampLoading}
+                onClick={handleRequestAICampaign}
+                className="px-2.5 py-1 rounded bg-red-700 text-white font-medium hover:bg-red-800 shrink-0 disabled:opacity-50"
+              >
+                Retry
+              </button>
             </div>
           )}
 
