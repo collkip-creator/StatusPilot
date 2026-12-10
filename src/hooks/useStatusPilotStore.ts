@@ -41,6 +41,7 @@ import {
   UserProfile,
 } from '../types/statuspilot';
 import { computeFileHash, generateThumbnail } from '../utils/media';
+import { postApiJson } from '../utils/apiClient';
 import {
   consumePendingAndroidLaunches,
   syncDirectLaunchNotifications,
@@ -805,24 +806,14 @@ export function useStatusPilotStore() {
         throw new Error('Preview thumbnail unavailable for AI visual analysis.');
       }
 
-      const res = await fetch('/api/ai/analyze-media', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: thumb,
-          mimeType: 'image/jpeg',
-          fileName: mediaItem.fileName,
-          availableFolders: snapshot?.folders.map((f) => f.name) ?? [],
-          businessName: snapshot?.userProfile.businessName,
-          businessCategory: snapshot?.userProfile.businessCategory,
-        }),
+      return postApiJson<AIAnalysisSuggestion>('/api/ai/analyze-media', {
+        imageBase64: thumb,
+        mimeType: 'image/jpeg',
+        fileName: mediaItem.fileName,
+        availableFolders: snapshot?.folders.map((f) => f.name) ?? [],
+        businessName: snapshot?.userProfile.businessName,
+        businessCategory: snapshot?.userProfile.businessCategory,
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'AI media analysis failed.');
-      }
-      return data as AIAnalysisSuggestion;
     },
     [snapshot, thumbnails],
   );

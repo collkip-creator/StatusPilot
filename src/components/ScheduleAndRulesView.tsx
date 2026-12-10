@@ -17,6 +17,7 @@ import {
   PublishingSchedule,
   UserProfile,
 } from '../types/statuspilot';
+import { postApiJson } from '../utils/apiClient';
 
 interface ScheduleAndRulesViewProps {
   userProfile: UserProfile;
@@ -147,25 +148,19 @@ export const ScheduleAndRulesView: React.FC<ScheduleAndRulesViewProps> = ({
     setAiCampError(null);
     setAiCampSuggestion(null);
     try {
-      const res = await fetch('/api/ai/suggest-campaign', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          businessName: userProfile.businessName,
-          businessCategory: userProfile.businessCategory,
-          products: mediaItems.map((m) => ({
-            id: m.id,
-            name: m.name,
-            price: m.price,
-            publicationCount: m.publicationCount,
-            lastPublishedAt: m.lastPublishedAt,
-            availabilityStatus: m.availabilityStatus,
-          })),
-        }),
+      const data = await postApiJson<AICampaignSuggestion>('/api/ai/suggest-campaign', {
+        businessName: userProfile.businessName,
+        businessCategory: userProfile.businessCategory,
+        products: mediaItems.map((m) => ({
+          id: m.id,
+          name: m.name,
+          price: m.price,
+          publicationCount: m.publicationCount,
+          lastPublishedAt: m.lastPublishedAt,
+          availabilityStatus: m.availabilityStatus,
+        })),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not generate campaign idea.');
-      setAiCampSuggestion(data as AICampaignSuggestion);
+      setAiCampSuggestion(data);
     } catch (err) {
       setAiCampError(err instanceof Error ? err.message : 'AI Campaign service unavailable.');
     } finally {

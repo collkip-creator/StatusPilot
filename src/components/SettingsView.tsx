@@ -15,6 +15,11 @@ import {
 import { UserProfile, WhatsAppAppPreference } from '../types/statuspilot';
 import { formatBytes } from '../utils/media';
 import {
+  getConfiguredApiBaseUrl,
+  setConfiguredApiBaseUrl,
+  testBackendConnection,
+} from '../utils/apiClient';
+import {
   DirectLaunchNotificationStatus,
   getDirectLaunchNotificationStatus,
   requestNotificationPermission,
@@ -60,6 +65,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   );
   const [waStatus, setWaStatus] = useState<WhatsAppEnvironmentStatus | null>(null);
   const [notifStatus, setNotifStatus] = useState<DirectLaunchNotificationStatus | null>(null);
+  const [apiBaseUrlInput, setApiBaseUrlInput] = useState(() => getConfiguredApiBaseUrl());
+  const [apiTestResult, setApiTestResult] = useState<{ ok: boolean; message: string } | null>(
+    null,
+  );
+  const [testingApi, setTestingApi] = useState(false);
 
   useEffect(() => {
     calculateStorageUsageBytes().then(setStorageInfo).catch(() => {});
@@ -204,15 +214,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </section>
 
       {/* Install Mobile App / Offline PWA */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-        <h2 className="font-display text-base font-semibold text-slate-900">
-          Mobile Installation &amp; Android Testing
-        </h2>
-        <p className="text-xs text-slate-600">
-          Install StatusPilot as an offline-capable Progressive Web App directly on Android or iOS, or trigger the included GitHub Actions workflow to compile a debug Android APK.
-        </p>
-        <div className="pt-1">
-          <PWAInstallButton variant="settings" />
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+        <div className="space-y-2">
+          <h2 className="font-display text-base font-semibold text-slate-900">
+            Mobile Installation &amp; Android Testing
+          </h2>
+          <p className="text-xs text-slate-600">
+            Install StatusPilot as an offline-capable Progressive Web App directly on Android or iOS, or trigger the included GitHub Actions workflow to compile a debug Android APK.
+          </p>
+          <div className="pt-1">
+            <PWAInstallButton variant="settings" />
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-slate-200 space-y-2.5">
+          <label className="block text-xs font-semibold text-slate-800">
+            Hosted StatusPilot Server URL (Optional for Android APK AI features)
+          </label>
+          <p className="text-[11px] text-slate-500">
+            The standalone Android APK runs locally without an embedded server. To use AI Image Analysis or AI Campaign Suggestions inside the APK, publish your StatusPilot web app and paste its HTTPS URL below.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={apiBaseUrlInput}
+              onChange={(e) => setApiBaseUrlInput(e.target.value)}
+              placeholder="https://your-published-statuspilot.run.app"
+              className="flex-1 px-3.5 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+            />
+            <button
+              type="button"
+              disabled={testingApi}
+              onClick={async () => {
+                setConfiguredApiBaseUrl(apiBaseUrlInput);
+                setTestingApi(true);
+                try {
+                  const res = await testBackendConnection(apiBaseUrlInput);
+                  setApiTestResult(res);
+                } finally {
+                  setTestingApi(false);
+                }
+              }}
+              className="px-4 py-2 rounded-lg bg-[#0B192C] hover:bg-slate-800 text-white text-xs font-medium whitespace-nowrap disabled:opacity-50"
+            >
+              {testingApi ? 'Testing...' : 'Save & Test Connection'}
+            </button>
+          </div>
+          {apiTestResult && (
+            <div
+              className={`text-xs rounded-lg p-2.5 border ${
+                apiTestResult.ok
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              {apiTestResult.message}
+            </div>
+          )}
         </div>
       </section>
 
